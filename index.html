@@ -1,137 +1,16 @@
-
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Roblox User ID Finder</title>
-
-    <style>
-        body {
-            background: #0b0d14;
-            color: white;
-            font-family: Arial, sans-serif;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-            margin: 0;
-        }
-
-        .container {
-            background: #151925;
-            padding: 30px;
-            border-radius: 15px;
-            width: 320px;
-            text-align: center;
-        }
-
-        input, button {
-            box-sizing: border-box;
-            width: 100%;
-            padding: 13px;
-            margin-top: 12px;
-            border-radius: 8px;
-            border: none;
-        }
-
-        input {
-            background: #252c3d;
-            color: white;
-            outline: none;
-        }
-
-        button {
-            background: #5865f2;
-            color: white;
-            cursor: pointer;
-            font-weight: bold;
-        }
-
-        button:hover {
-            background: #4752c4;
-        }
-
-        #result {
-            margin-top: 20px;
-            padding: 12px;
-            background: #202738;
-            border-radius: 8px;
-            display: none;
-            overflow-wrap: anywhere;
-        }
-    </style>
-</head>
-
-<body>
-
-<div class="container">
-    <h2>Roblox ID Finder</h2>
-    <p>Digite seu usuário do Roblox</p>
-
-    <input
-        type="text"
-        id="username"
-        placeholder="Ex: Builderman"
-    >
-
-    <button onclick="buscarUsuario()">Buscar ID</button>
-
-    <div id="result"></div>
-</div>
-
-<script>
-async function buscarUsuario() {
-    const username = document.getElementById("username").value.trim();
-    const result = document.getElementById("result");
-
-    if (!username) {
-        alert("Digite um username!");
-        return;
+const response = await fetch(
+    "https://test.host-noy.workers.dev",
+    {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            username: username
+        })
     }
+);
 
-    result.style.display = "block";
-    result.innerHTML = "Buscando...";
+const data = await response.json();
 
-    try {
-        const response = await fetch(
-            "https://users.roblox.com/v1/usernames/users",
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    usernames: [username],
-                    excludeBannedUsers: false
-                })
-            }
-        );
-
-        if (!response.ok) {
-            throw new Error("Erro na API: " + response.status);
-        }
-
-        const data = await response.json();
-
-        if (!data.data || data.data.length === 0) {
-            result.innerHTML = "Usuário não encontrado!";
-            return;
-        }
-
-        const user = data.data[0];
-
-        result.innerHTML = `
-            <strong>Usuário:</strong> ${user.name}<br><br>
-            <strong>ID:</strong> ${user.id}
-        `;
-
-    } catch (error) {
-        result.innerHTML = "Erro ao consultar a API.";
-        console.error(error);
-    }
-}
-</script>
-
-</body>
-</html>
+console.log(data);
