@@ -1,14 +1,5 @@
 const response = await fetch(
-    "https://test.host-noy.workers.dev",
-    {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-            username: username
-        })
-    }
+  "https://apirbx.host-noy.workers.dev/?username=Builderman"
 );
 
 const data = await response.json();
