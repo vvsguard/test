@@ -1,7 +1,12 @@
-const response = await fetch(
-  "https://apirbx.host-noy.workers.dev/?username=Builderman"
-);
+<script>
+async function testarAPI() {
+  const response = await fetch(
+    "https://apirbx.host-noy.workers.dev/?username=Builderman"
+  );
 
-const data = await response.json();
+  const data = await response.json();
+  console.log(data);
+}
 
-console.log(data);
+testarAPI();
+</script>
