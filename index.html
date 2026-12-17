@@ -244,7 +244,7 @@
     <label for="q">Nome de usuário ou ID</label>
     <form id="form">
       <input id="q" placeholder="Ex.: Builderman ou 1" maxlength="20" required autocomplete="off">
-      <button id="btn">Buscar</button>
+      <button id="btn" type="submit">Buscar</button>
     </form>
     <p id="aviso">Alguns dados podem não estar disponíveis.</p>
   </section>
@@ -368,114 +368,236 @@
 </main>
 </div>
 <script>
-// API do servidor: configure a URL do seu Cloudflare Worker abaixo.
-// Exemplo: https://roblitz-api.seudominio.workers.dev
-const API_BASE = 'https://test.app-gg.workers.dev';
+"use strict";
 
-async function buscar(q) {
-  const base = API_BASE.replace(/\/+$/, '');
-  const response = await fetch(base + '/api/lookup?username=' + encodeURIComponent(q));
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const err = new Error(data.error || 'Não foi possível consultar esse jogador.');
-    err.status = response.status;
-    throw err;
-  }
-  return data;
-}
+// Cloudflare Worker usado para consultar perfis Roblox.
+const API_BASE = "https://test.app-gg.workers.dev";
+const LOOKUP_PATH = "/api/lookup";
 
 const $ = id => document.getElementById(id);
-const numero = n => n == null ? '—' : n.toLocaleString('pt-BR');
+const numero = valor => {
+  const n = Number(valor);
+  return valor == null || valor === "" || !Number.isFinite(n)
+    ? "—"
+    : n.toLocaleString("pt-BR");
+};
+
 let jogadorConsultado = null;
-$('form').addEventListener('submit', async e => {
-  e.preventDefault();
-  $('btn').disabled = true;
-  $('perfil').hidden = true;
-  $('aviso').textContent = 'Buscando...';
+
+function normalizarJogador(resposta) {
+  // Aceita tanto o objeto direto quanto respostas envelopadas comuns.
+  const d = resposta?.player ?? resposta?.data ?? resposta?.user ?? resposta;
+
+  if (!d || typeof d !== "object") {
+    throw new Error("O servidor retornou uma resposta inválida.");
+  }
+
+  const jogador = {
+    id: d.id ?? d.userId ?? d.user_id,
+    nome: d.nome ?? d.displayName ?? d.display_name ?? d.name,
+    usuario: d.usuario ?? d.username ?? d.name,
+    descricao: d.descricao ?? d.description ?? "",
+    criada: d.criada ?? d.created ?? d.createdAt ?? d.created_at,
+    banido: d.banido ?? d.isBanned ?? d.is_banned ?? false,
+    amigos: d.amigos ?? d.friends ?? d.friendCount,
+    seguidores: d.seguidores ?? d.followers ?? d.followerCount,
+    foto: d.foto ?? d.avatar ?? d.avatarUrl ?? d.avatar_url ?? ""
+  };
+
+  if (jogador.id == null || !jogador.usuario || !jogador.nome) {
+    throw new Error(
+      "Resposta do Worker sem os campos obrigatórios (id, nome e usuario)."
+    );
+  }
+
+  return jogador;
+}
+
+async function buscar(consulta) {
+  const base = API_BASE.replace(/\/+$/, "");
+  const url = new URL(base + LOOKUP_PATH);
+  url.searchParams.set("username", consulta);
+
+  let response;
   try {
-    const q = $('q').value.trim();
-    if (!/^(?:\w{1,20}|\d{1,20})$/.test(q)) throw new Error('Digite um nome de usuário ou ID válido.');
-    const d = await buscar(q).catch(e => {
-      throw new Error(e.status === 404 ? 'Jogador não encontrado.'
-        : e.status === 429 ? 'Muitas consultas. Espere um pouco.'
-        : e.message || 'Não foi possível consultar.');
+    response = await fetch(url.toString(), {
+      method: "GET",
+      headers: { "Accept": "application/json" },
+      cache: "no-store"
     });
-    if (!d) throw new Error('Jogador não encontrado.');
-    jogadorConsultado = d;
-    $('destinatario-atual').innerHTML = 'Destinatário: <strong>@' + d.usuario + '</strong>';
-    $('confirmar-envio').disabled = false;
-    $('nome').textContent = d.nome + (d.banido ? ' (banido)' : '');
-    $('usuario').textContent = '@' + d.usuario;
-    $('id').textContent = d.id;
-    $('amigos').textContent = numero(d.amigos);
-    $('seguidores').textContent = numero(d.seguidores);
-    $('criada').textContent = new Date(d.criada).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
-    $('desc').textContent = d.descricao || 'Este jogador não possui descrição pública.';
-    $('foto').src = d.foto || '';
-    $('link').href = 'https://www.roblox.com/users/' + d.id + '/profile';
-    $('perfil').hidden = false;
-    $('perfil').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    $('aviso').textContent = 'Alguns dados podem não estar disponíveis.';
-  } catch (err) {
-    $('aviso').textContent = err.message || 'Não foi possível consultar.';
+  } catch {
+    throw new Error(
+      "Não foi possível conectar ao servidor. Verifique a conexão e o CORS do Worker."
+    );
   }
-  $('btn').disabled = false;
-});
 
-// Seleção visual dos pacotes (não inicia pagamento).
-document.querySelectorAll('.pacote').forEach(botao => {
-  botao.addEventListener('click', () => {
-    document.querySelectorAll('.pacote').forEach(item => {
-      item.classList.remove('selecionado');
-      item.setAttribute('aria-pressed', 'false');
-    });
-    botao.classList.add('selecionado');
-    botao.setAttribute('aria-pressed', 'true');
-    const quantidade = Number(botao.dataset.pacote).toLocaleString('pt-BR');
-    document.getElementById('pacote-selecionado').textContent =
-      'Pacote selecionado: ' + quantidade + ' Robux.';
-  });
-});
-
-
-// Abre e fecha o painel de envio.
-$('abrir-envio').addEventListener('click', () => {
-  const painel = $('painel-envio');
-  painel.hidden = !painel.hidden;
-  $('abrir-envio').setAttribute('aria-expanded', String(!painel.hidden));
-});
-
-// Usa diretamente o último jogador consultado; não solicita o usuário novamente.
-$('confirmar-envio').disabled = true;
-$('form-envio').addEventListener('submit', async e => {
-  e.preventDefault();
-  const botao = $('confirmar-envio');
-  const quantidade = Number($('quantidade-envio').value);
-
-  if (!jogadorConsultado) {
-    alert('Consulte um jogador Roblox antes de continuar.');
-    return;
+  const texto = await response.text();
+  let data = {};
+  try {
+    data = texto ? JSON.parse(texto) : {};
+  } catch {
+    throw new Error(
+      "O Worker não retornou JSON válido. Verifique a rota /api/lookup."
+    );
   }
-  if (!Number.isSafeInteger(quantidade) || quantidade < 1) {
-    alert('Digite uma quantidade válida de Robux.');
+
+  if (!response.ok) {
+    const erro = new Error(
+      data.error || data.message ||
+      (response.status === 404 ? "Jogador não encontrado." :
+       response.status === 429 ? "Muitas consultas. Aguarde um pouco." :
+       `Erro do servidor (${response.status}).`)
+    );
+    erro.status = response.status;
+    throw erro;
+  }
+
+  if (data.success === false || data.ok === false) {
+    throw new Error(data.error || data.message || "Jogador não encontrado.");
+  }
+
+  return normalizarJogador(data);
+}
+
+function limparPerfil() {
+  jogadorConsultado = null;
+  $("perfil").hidden = true;
+  $("confirmar-envio").disabled = true;
+  $("destinatario-atual").textContent =
+    "Consulte um jogador primeiro para selecioná-lo como destinatário.";
+}
+
+function mostrarJogador(jogador) {
+  jogadorConsultado = jogador;
+
+  $("destinatario-atual").textContent = "";
+  const texto = document.createTextNode("Destinatário: ");
+  const destaque = document.createElement("strong");
+  destaque.textContent = "@" + jogador.usuario;
+  $("destinatario-atual").append(texto, destaque);
+  $("confirmar-envio").disabled = false;
+
+  $("nome").textContent =
+    jogador.nome + (jogador.banido ? " (banido)" : "");
+  $("usuario").textContent = "@" + jogador.usuario;
+  $("id").textContent = jogador.id;
+  $("amigos").textContent = numero(jogador.amigos);
+  $("seguidores").textContent = numero(jogador.seguidores);
+
+  const data = jogador.criada ? new Date(jogador.criada) : null;
+  $("criada").textContent =
+    data && !Number.isNaN(data.getTime())
+      ? data.toLocaleDateString("pt-BR", { timeZone: "UTC" })
+      : "—";
+
+  $("desc").textContent =
+    jogador.descricao || "Este jogador não possui descrição pública.";
+
+  $("foto").onerror = () => {
+    $("foto").removeAttribute("src");
+  };
+  $("foto").src = jogador.foto || "";
+
+  $("link").href =
+    "https://www.roblox.com/users/" +
+    encodeURIComponent(jogador.id) +
+    "/profile";
+
+  $("perfil").hidden = false;
+  $("perfil").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+$("form").addEventListener("submit", async event => {
+  event.preventDefault();
+
+  const botao = $("btn");
+  const consulta = $("q").value.trim();
+  const valido = /^(?:[A-Za-z0-9_]{1,20}|\d{1,20})$/.test(consulta);
+
+  if (!valido) {
+    $("aviso").textContent = "Digite um username Roblox ou ID válido.";
+    limparPerfil();
     return;
   }
 
   botao.disabled = true;
-  botao.textContent = 'Preparando...';
+  botao.textContent = "Buscando...";
+  limparPerfil();
+  $("aviso").textContent = "Consultando o Roblox...";
+
   try {
-    $('foto-comprovante').src = jogadorConsultado.foto || '';
-    $('foto-comprovante').alt = 'Avatar de ' + jogadorConsultado.usuario;
-    $('valor-comprovante').textContent = numero(quantidade);
-    $('nome-comprovante').textContent = '@' + jogadorConsultado.usuario;
-    $('comprovante').hidden = false;
-    $('comprovante').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const jogador = await buscar(consulta);
+    mostrarJogador(jogador);
+    $("aviso").textContent = "Perfil carregado com sucesso.";
+  } catch (erro) {
+    console.error("Falha na consulta Roblox:", erro);
+    $("aviso").textContent = erro.message || "Não foi possível consultar o jogador.";
   } finally {
     botao.disabled = false;
-    botao.textContent = 'Enviar Robux';
+    botao.textContent = "Buscar";
   }
 });
 
+// Seleção visual dos pacotes. Não inicia pagamento nem transferência.
+document.querySelectorAll(".pacote").forEach(botao => {
+  botao.addEventListener("click", () => {
+    document.querySelectorAll(".pacote").forEach(item => {
+      item.classList.remove("selecionado");
+      item.setAttribute("aria-pressed", "false");
+    });
+
+    botao.classList.add("selecionado");
+    botao.setAttribute("aria-pressed", "true");
+
+    const quantidade = Number(botao.dataset.pacote);
+    $("pacote-selecionado").textContent =
+      "Pacote selecionado: " + numero(quantidade) + " Robux.";
+  });
+});
+
+// Abre e fecha o painel demonstrativo.
+$("abrir-envio").addEventListener("click", () => {
+  const painel = $("painel-envio");
+  painel.hidden = !painel.hidden;
+  $("abrir-envio").setAttribute("aria-expanded", String(!painel.hidden));
+});
+
+$("confirmar-envio").disabled = true;
+
+// Gera apenas um comprovante visual. Não transfere Robux.
+$("form-envio").addEventListener("submit", event => {
+  event.preventDefault();
+
+  const botao = $("confirmar-envio");
+  const quantidade = Number($("quantidade-envio").value);
+
+  if (!jogadorConsultado) {
+    $("aviso").textContent = "Consulte um jogador Roblox antes de continuar.";
+    return;
+  }
+
+  if (!Number.isSafeInteger(quantidade) || quantidade < 1) {
+    $("quantidade-envio").setCustomValidity("Digite uma quantidade inteira válida.");
+    $("quantidade-envio").reportValidity();
+    $("quantidade-envio").setCustomValidity("");
+    return;
+  }
+
+  botao.disabled = true;
+  botao.textContent = "Preparando...";
+
+  try {
+    $("foto-comprovante").src = jogadorConsultado.foto || "";
+    $("foto-comprovante").alt = "Avatar de " + jogadorConsultado.usuario;
+    $("valor-comprovante").textContent = numero(quantidade);
+    $("nome-comprovante").textContent = "@" + jogadorConsultado.usuario;
+    $("comprovante").hidden = false;
+    $("comprovante").scrollIntoView({ behavior: "smooth", block: "center" });
+  } finally {
+    botao.disabled = false;
+    botao.textContent = "Enviar Robux";
+  }
+});
 </script>
 </body>
 </html>
